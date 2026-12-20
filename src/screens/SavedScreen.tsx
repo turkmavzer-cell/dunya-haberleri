@@ -12,7 +12,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COUNTRIES } from '../data/countries';
+import { COUNTRIES, getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { COLORS } from '../theme/colors';
@@ -39,9 +39,12 @@ export const SavedScreen: React.FC = () => {
       >
         <View style={styles.cardBody}>
           <View style={styles.metaRow}>
-            <Text style={styles.flag}>{country?.flag ?? '🌍'}</Text>
+            <Image
+              source={{ uri: getFlagImageUrl(item.countryCode) }}
+              style={styles.flagImg}
+            />
             <Text style={styles.sourceText} numberOfLines={1}>
-              {item.source}
+              {item.sourceTr || item.source}
             </Text>
             <Text style={styles.dot}>•</Text>
             <Text style={styles.timeText}>{formatTimeAgoTr(item.publishedAt)}</Text>
@@ -66,7 +69,11 @@ export const SavedScreen: React.FC = () => {
           <Image source={{ uri: item.imageUrl }} style={styles.thumbnail} />
         ) : (
           <View style={styles.thumbnailPlaceholder}>
-            <Text style={styles.placeholderFlag}>{country?.flag ?? '📰'}</Text>
+            <Image
+              source={{ uri: getFlagImageUrl(item.countryCode) }}
+              style={styles.placeholderFlagImg}
+              resizeMode="cover"
+            />
           </View>
         )}
       </TouchableOpacity>
@@ -147,8 +154,10 @@ const styles = StyleSheet.create({
     gap: 6,
     marginBottom: 6,
   },
-  flag: {
-    fontSize: 14,
+  flagImg: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
   },
   sourceText: {
     color: COLORS.accentOrange,
@@ -193,8 +202,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  placeholderFlag: {
-    fontSize: 30,
+  placeholderFlagImg: {
+    width: 44,
+    height: 30,
+    borderRadius: 6,
   },
   emptyBox: {
     flex: 1,

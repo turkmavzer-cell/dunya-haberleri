@@ -122,17 +122,19 @@ export async function translateArticlesBatch(
       const currentIndex = nextIndex++;
       const article = articles[currentIndex];
 
-      const [titleTr, descriptionTr] = await Promise.all([
+      const [titleTr, descriptionTr, sourceTr] = await Promise.all([
         translateText(article.originalTitle, sourceLang),
         article.originalDescription
           ? translateText(article.originalDescription, sourceLang)
           : Promise.resolve(''),
+        article.source ? translateText(article.source, sourceLang) : Promise.resolve(''),
       ]);
 
       results[currentIndex] = {
         ...article,
         titleTr,
         descriptionTr: descriptionTr || titleTr,
+        sourceTr: sourceTr || article.source,
         isTranslated: titleTr !== article.originalTitle || descriptionTr !== article.originalDescription,
       };
     }

@@ -13,7 +13,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COUNTRIES } from '../data/countries';
+import { COUNTRIES, getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { RootStackParamList } from '../navigation/types';
 import { COLORS } from '../theme/colors';
@@ -79,18 +79,28 @@ export const ArticleDetailScreen: React.FC = () => {
             colors={[(country?.accentColor ?? '#E1306C') + '66', '#14141D', '#000000']}
             style={styles.heroBanner}
           >
-            <Text style={styles.heroFlag}>{country?.flag ?? '🌍'}</Text>
+            <Image
+              source={{ uri: getFlagImageUrl(article.countryCode) }}
+              style={styles.heroFlagImg}
+              resizeMode="cover"
+            />
           </LinearGradient>
         )}
 
         <View style={styles.body}>
           <View style={styles.metaRow}>
             <View style={styles.countryTag}>
+              <Image
+                source={{ uri: getFlagImageUrl(article.countryCode) }}
+                style={styles.countryTagImg}
+              />
               <Text style={styles.countryTagText}>
-                {country?.flag ?? '🌍'} {country?.nameTr ?? article.countryCode}
+                {country?.nameTr ?? article.countryCode}
               </Text>
             </View>
-            <Text style={styles.sourceText}>{article.source}</Text>
+            <Text style={styles.sourceText}>
+              {showOriginal ? article.source : article.sourceTr || article.source}
+            </Text>
             <Text style={styles.dot}>•</Text>
             <Text style={styles.timeText}>{formatTimeAgoTr(article.publishedAt)}</Text>
           </View>
@@ -181,8 +191,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  heroFlag: {
-    fontSize: 72,
+  heroFlagImg: {
+    width: 96,
+    height: 64,
+    borderRadius: 10,
     marginTop: 24,
   },
   body: {
@@ -196,12 +208,20 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   countryTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
+  },
+  countryTagImg: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
   },
   countryTagText: {
     color: COLORS.textPrimary,

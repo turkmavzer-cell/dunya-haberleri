@@ -38,6 +38,7 @@ export interface Article {
   url: string;
   imageUrl?: string;
   source: string;
+  sourceTr?: string;
   publishedAt: string;
   lang: string;
   isTranslated: boolean;

@@ -122,7 +122,7 @@ export const ReelsFeedScreen: React.FC = () => {
             <View style={styles.metaRow}>
               <View style={styles.sourceBadge}>
                 <Text style={styles.sourceText} numberOfLines={1}>
-                  {item.source}
+                  {showingOriginal ? item.source : item.sourceTr || item.source}
                 </Text>
               </View>
               <Text style={styles.timeText}>{formatTimeAgoTr(item.publishedAt)}</Text>

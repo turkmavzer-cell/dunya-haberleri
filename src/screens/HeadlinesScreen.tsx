@@ -67,7 +67,7 @@ export const HeadlinesScreen: React.FC = () => {
         <View style={styles.cardBody}>
           <View style={styles.metaRow}>
             <Text style={styles.sourceText} numberOfLines={1}>
-              {item.source}
+              {item.sourceTr || item.source}
             </Text>
             <Text style={styles.dot}>•</Text>
             <Text style={styles.timeText}>{formatTimeAgoTr(item.publishedAt)}</Text>
@@ -101,7 +101,11 @@ export const HeadlinesScreen: React.FC = () => {
           <Image source={{ uri: item.imageUrl }} style={styles.thumbnail} />
         ) : (
           <View style={[styles.thumbnailPlaceholder, { backgroundColor: selectedCountry.accentColor + '28' }]}>
-            <Text style={styles.thumbnailFlag}>{selectedCountry.flag}</Text>
+            <Image
+              source={{ uri: getFlagImageUrl(selectedCountry.code) }}
+              style={styles.thumbnailFlagImg}
+              resizeMode="cover"
+            />
           </View>
         )}
       </TouchableOpacity>
@@ -362,8 +366,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  thumbnailFlag: {
-    fontSize: 34,
+  thumbnailFlagImg: {
+    width: 46,
+    height: 32,
+    borderRadius: 6,
   },
   centerBox: {
     flex: 1,
