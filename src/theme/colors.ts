@@ -1,0 +1,17 @@
+export const COLORS = {
+  bg: '#000000',
+  surface: '#121216',
+  surfaceElevated: '#1A1A22',
+  border: '#262630',
+  textPrimary: '#FFFFFF',
+  textSecondary: '#A0A0B0',
+  textMuted: '#6B6B7B',
+  accentPink: '#E1306C',
+  accentOrange: '#F77737',
+  accentRed: '#FF3B5C',
+  igGradient: ['#F58529', '#DD2A7B', '#8134AF'] as const,
+  trBadgeBg: 'rgba(16, 185, 129, 0.16)',
+  trBadgeBorder: 'rgba(16, 185, 129, 0.45)',
+  trBadgeText: '#34D399',
+  error: '#EF4444',
+};
