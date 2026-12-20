@@ -146,7 +146,7 @@ function buildBingNewsRssUrl(country: Country, category: NewsCategory): string {
   const baseQuery = country.bingQuery || country.nameTr;
   const catMeta = CATEGORIES.find((c) => c.id === category);
   const query = category === 'general' ? baseQuery : `${baseQuery} ${catMeta?.labelTr ?? ''}`;
-  return `https://www.bing.com/news/search?q=${encodeURIComponent(query.trim())}&mkt=${encodeURIComponent(mkt)}&format=rss`;
+  return `https://www.bing.com/news/search?q=${encodeURIComponent(query.trim())}&mkt=${encodeURIComponent(mkt)}&qft=sortbydate%3d%221%22&format=rss`;
 }
 
 function selectFeedUrls(country: Country, category: NewsCategory): string[] {
@@ -333,10 +333,23 @@ export async function fetchCountryNews(
     throw lastError instanceof Error ? lastError : new Error('Haberler yüklenemedi');
   }
 
+  // Sort newest-first and filter out stale (>14 days old) articles when fresh news exists
+  const sortedArticles = [...parsedArticles].sort((a, b) => {
+    const ta = Date.parse(a.publishedAt) || 0;
+    const tb = Date.parse(b.publishedAt) || 0;
+    return tb - ta;
+  });
+  const fourteenDaysAgo = Date.now() - 14 * 24 * 60 * 60 * 1000;
+  const freshArticles = sortedArticles.filter((a) => {
+    const ts = Date.parse(a.publishedAt);
+    return Number.isNaN(ts) || ts >= fourteenDaysAgo;
+  });
+  const finalArticles = freshArticles.length >= 3 ? freshArticles : sortedArticles;
+
   const translatedArticles =
     country.lang === 'tr'
-      ? parsedArticles
-      : await translateArticlesBatch(parsedArticles, country.lang);
+      ? finalArticles
+      : await translateArticlesBatch(finalArticles, country.lang);
 
   feedCache.set(cacheKey, {
     timestamp: Date.now(),
