@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -181,6 +182,16 @@ export const ArticleDetailScreen: React.FC = () => {
                 />
               ))}
             </View>
+          )}
+
+          {Boolean(article.url) && (
+            <TouchableOpacity
+              style={styles.articleLinkWrap}
+              activeOpacity={0.75}
+              onPress={() => WebBrowser.openBrowserAsync(article.url)}
+            >
+              <Text style={styles.articleLinkText}>Haber sayfasına git →</Text>
+            </TouchableOpacity>
           )}
         </View>
       </ScrollView>
@@ -354,5 +365,16 @@ const styles = StyleSheet.create({
     height: 210,
     borderRadius: 14,
     backgroundColor: COLORS.surface,
+  },
+  articleLinkWrap: {
+    marginTop: 22,
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+  },
+  articleLinkText: {
+    color: '#60A5FA',
+    fontSize: 14,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
 });

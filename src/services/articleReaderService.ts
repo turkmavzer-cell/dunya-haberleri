@@ -18,20 +18,27 @@ const IGNORED_IMAGE_PATTERN =
 const BOILERPLATE_LINE_PATTERN =
   /^(cookie|accept all|privacy|subscribe|sign in|log in|menu|search|advertisement|reklam|paylaş|share|read more|devamını oku|©|all rights reserved|tüm hakları saklıdır|son dakika|hava durumu|namaz vakitleri|canlı yayın|getty images)/i;
 
+const NOISE_URL_PATTERN = /(sharer\.php|dialog\/send|#siteSearch|facebook\.com\/|twitter\.com\/|instagram\.com\/|tiktok\.com\/|youtube\.com\/channel)/i;
+
 function isValidPhotoUrl(url: string): boolean {
   if (!url.startsWith('http')) return false;
   if (IGNORED_IMAGE_PATTERN.test(url)) return false;
   return true;
 }
 
-function cleanMarkdownLine(line: string): string {
-  return line
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, '') // strip inline markdown images
-    .replace(/\[([^\]]*)\]\([^)]+\)/g, '$1') // [text](url) -> text (including empty []())
-    .replace(/\]\(https?:\/\/[^\s)]+\)/g, '') // strip broken ](url) remnants
-    .replace(/https?:\/\/\S+/g, '') // strip bare URLs
-    .replace(/^#{1,6}\s+/, '') // strip markdown heading markers
-    .replace(/[*_`>]+/g, '') // strip bold/italic/quote markers
+function sanitizeParagraph(text: string): string {
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // markdown images
+    .replace(/\[\s*\]\(\s*https?:\/\/[^)]*\)/gs, '') // empty []() links
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // [text](url) -> text
+    .replace(/\]\([^)]*\)/g, '') // broken ](url)
+    .replace(/\(\s*https?:\/\/[^)]*\)/g, '') // (https://...)
+    .replace(/https?:\/\/\S+/g, '') // bare http(s) URLs
+    .replace(/www\.\S+/g, '') // bare www URLs
+    .replace(/(?:%[0-9A-Fa-f]{2}){3,}\S*/g, '') // percent-encoded URL chunks
+    .replace(/\[\s*\]/g, '') // leftover []
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/[*_`>]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -52,20 +59,34 @@ function parseJinaMarkdown(markdown: string, articleTitle: string): {
     }
   }
 
-  const lines = markdown.split(/\r?\n/);
+  // Collapse multiline empty markdown links before line splitting
+  const normalizedMarkdown = markdown
+    .replace(/\[\s*\r?\n\s*\]\(/g, '[](')
+    .replace(/\[\s*\]\(\s*https?:\/\/[\s\S]*?\)/g, '');
+
+  const lines = normalizedMarkdown.split(/\r?\n/);
   const paragraphs: string[] = [];
   const seenPara = new Set<string>();
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
-    // Skip pure link lists / nav items / image-only lines
     if (trimmed.startsWith('![') || trimmed.startsWith('* [') || trimmed.startsWith('- [')) {
       continue;
     }
+    if (NOISE_URL_PATTERN.test(trimmed)) {
+      continue;
+    }
 
-    const cleaned = cleanMarkdownLine(trimmed);
+    const linkMatches = trimmed.match(/\[[^\]]*\]\([^)]*\)/g);
+    if (linkMatches && linkMatches.length >= 3) {
+      // Skip navbars or social-share rows containing multiple links
+      continue;
+    }
+
+    const cleaned = sanitizeParagraph(trimmed);
     if (cleaned.length < 55) continue;
+    if (cleaned.split(/\s+/).length < 5) continue;
     if (BOILERPLATE_LINE_PATTERN.test(cleaned)) continue;
     if (cleaned === articleTitle) continue;
     if (seenPara.has(cleaned)) continue;
@@ -128,8 +149,8 @@ async function fetchNativeHtmlFallback(url: string): Promise<{
     const pRegex = /<p[^>]*>([\s\S]*?)<\/p>/gi;
     let pMatch: RegExpExecArray | null;
     while ((pMatch = pRegex.exec(html)) !== null) {
-      const text = pMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-      if (text.length >= 55 && !BOILERPLATE_LINE_PATTERN.test(text)) {
+      const text = sanitizeParagraph(pMatch[1].replace(/<[^>]+>/g, ' '));
+      if (text.length >= 55 && text.split(/\s+/).length >= 5 && !BOILERPLATE_LINE_PATTERN.test(text)) {
         paragraphs.push(text);
         if (paragraphs.length >= 10) break;
       }
@@ -151,12 +172,16 @@ async function translateParagraphs(
     return paragraphs;
   }
 
-  // Translate in small batches of 3 paragraphs joined by double newline to keep requests fast
   const translated: string[] = [];
   for (let i = 0; i < paragraphs.length; i += 3) {
     const slice = paragraphs.slice(i, i + 3);
     const results = await Promise.all(slice.map((p) => translateText(p, sourceLang)));
-    translated.push(...results);
+    for (const r of results) {
+      const clean = sanitizeParagraph(r);
+      if (clean.length > 0) {
+        translated.push(clean);
+      }
+    }
   }
   return translated;
 }
@@ -175,12 +200,12 @@ export async function fetchFullArticle(article: Article): Promise<FullArticleCon
   const originalParagraphs =
     extracted && extracted.paragraphs.length > 0
       ? extracted.paragraphs
-      : [article.originalDescription];
+      : [sanitizeParagraph(article.originalDescription) || article.originalDescription];
 
   const paragraphsTr =
     extracted && extracted.paragraphs.length > 0
       ? await translateParagraphs(originalParagraphs, article.lang)
-      : [article.descriptionTr];
+      : [sanitizeParagraph(article.descriptionTr) || article.descriptionTr];
 
   const heroImage = article.imageUrl || extracted?.images[0];
   const extraImages = (extracted?.images ?? [])
