@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Dünya Haberleri",
+    "name": "MeChi Haberler",
     "slug": "dunya-haberleri",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,9 +13,7 @@
       "package": "com.dunyahaberleri.app",
       "adaptiveIcon": {
         "backgroundColor": "#0B0B0F",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -23,7 +21,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-web-browser"
+      "expo-video"
     ]
   }
 }

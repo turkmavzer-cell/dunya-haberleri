@@ -1,4 +1,4 @@
-# Dünya Haberleri (Android & Expo)
+# MeChi Haberler (Android & Expo)
 
 Dünyanın farklı ülkelerinden güncel haberleri anlık olarak çeken ve yabancı dildeki tüm haber başlıklarını & özetlerini **otomatik olarak Türkçeye çeviren** Instagram tarzı mobil haber uygulaması.
 

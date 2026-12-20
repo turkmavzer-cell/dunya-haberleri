@@ -117,7 +117,7 @@ export const HeadlinesScreen: React.FC = () => {
       {/* Instagram-style Header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <Text style={styles.appTitle}>Dünya Haberleri</Text>
+          <Text style={styles.appTitle}>MeChi Haberler</Text>
           <TouchableOpacity
             style={styles.activeCountryChip}
             onPress={() => navigation.navigate('Countries')}
