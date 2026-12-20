@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
+import { prefetchArticle, prefetchImageSafely } from '../services/articleReaderService';
 import { COLORS } from '../theme/colors';
 import { Article } from '../types/news';
 import { formatTimeAgoTr } from '../utils/timeAgo';
@@ -45,6 +46,36 @@ export const ReelsFeedScreen: React.FC = () => {
 
   const [viewportHeight, setViewportHeight] = useState<number>(0);
   const [showOriginalMap, setShowOriginalMap] = useState<Record<string, boolean>>({});
+  const articlesRef = useRef<Article[]>(articles);
+  articlesRef.current = articles;
+
+  const prefetchUpcomingFromIndex = useCallback((startIndex: number) => {
+    const list = articlesRef.current;
+    if (list.length === 0) return;
+    const windowSlice = list.slice(startIndex, startIndex + 5);
+    // Queue in reverse so the closest upcoming card gets highest priority
+    for (let i = windowSlice.length - 1; i >= 0; i--) {
+      const item = windowSlice[i];
+      prefetchImageSafely(item.imageUrl);
+      prefetchArticle(item, 'high');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (articles.length > 0) {
+      prefetchUpcomingFromIndex(0);
+    }
+  }, [articles, prefetchUpcomingFromIndex]);
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ isViewable: boolean; index?: number | null }> }) => {
+      const firstVisible = viewableItems.find((v) => v.isViewable && v.index !== null);
+      if (firstVisible && typeof firstVisible.index === 'number') {
+        prefetchUpcomingFromIndex(firstVisible.index);
+      }
+    }
+  ).current;
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
     const { height } = e.nativeEvent.layout;
@@ -263,6 +294,11 @@ export const ReelsFeedScreen: React.FC = () => {
           snapToAlignment="start"
           decelerationRate="fast"
           disableIntervalMomentum
+          initialNumToRender={3}
+          maxToRenderPerBatch={3}
+          windowSize={5}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
           getItemLayout={(_, index) => ({
             length: viewportHeight,
             offset: viewportHeight * index,

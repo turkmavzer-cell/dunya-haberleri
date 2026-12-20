@@ -1,4 +1,5 @@
-import { Platform } from 'react-native';
+import { Image, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Article } from '../types/news';
 import { translateText } from './translationService';
 
@@ -10,7 +11,19 @@ export interface FullArticleContent {
   isFullLoaded: boolean;
 }
 
+const FULL_ARTICLES_CACHE_KEY = '@mechi_full_articles_v1';
+const MAX_STORED_ARTICLES = 40;
+const MAX_CONCURRENT_PREFETCH = 2;
+
 const articleCache = new Map<string, FullArticleContent>();
+const inFlightRequests = new Map<string, Promise<FullArticleContent>>();
+const prefetchedImageUrls = new Set<string>();
+const prefetchQueue: Article[] = [];
+const queuedUrls = new Set<string>();
+
+let activeWorkers = 0;
+let cacheHydrated = false;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const IGNORED_IMAGE_PATTERN =
   /(logo|icon|avatar|favicon|sprite|pixel|1x1|badge|button|share|twitter|facebook|instagram|whatsapp|youtube|doubleclick|googlesyndication)/i;
@@ -24,6 +37,51 @@ function isValidPhotoUrl(url: string): boolean {
   if (!url.startsWith('http')) return false;
   if (IGNORED_IMAGE_PATTERN.test(url)) return false;
   return true;
+}
+
+export function prefetchImageSafely(url?: string): void {
+  if (!url || !url.startsWith('http') || prefetchedImageUrls.has(url)) return;
+  prefetchedImageUrls.add(url);
+  try {
+    Image.prefetch(url).catch(() => {});
+  } catch {
+    // Ignore Image.prefetch errors on unsupported platforms
+  }
+}
+
+export async function hydrateFullArticleCache(): Promise<void> {
+  if (cacheHydrated) return;
+  cacheHydrated = true;
+  try {
+    const raw = await AsyncStorage.getItem(FULL_ARTICLES_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, FullArticleContent>;
+      for (const [url, content] of Object.entries(parsed)) {
+        if (content && Array.isArray(content.paragraphsTr)) {
+          articleCache.set(url, content);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+function scheduleCachePersist(): void {
+  if (saveTimer) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    try {
+      const entries = Array.from(articleCache.entries()).slice(-MAX_STORED_ARTICLES);
+      await AsyncStorage.setItem(FULL_ARTICLES_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, 1000);
+}
+
+export function getCachedFullArticle(url: string): FullArticleContent | null {
+  return articleCache.get(url) ?? null;
 }
 
 function sanitizeParagraph(text: string): string {
@@ -59,7 +117,6 @@ function parseJinaMarkdown(markdown: string, articleTitle: string): {
     }
   }
 
-  // Collapse multiline empty markdown links before line splitting
   const normalizedMarkdown = markdown
     .replace(/\[\s*\r?\n\s*\]\(/g, '[](')
     .replace(/\[\s*\]\(\s*https?:\/\/[\s\S]*?\)/g, '');
@@ -80,7 +137,6 @@ function parseJinaMarkdown(markdown: string, articleTitle: string): {
 
     const linkMatches = trimmed.match(/\[[^\]]*\]\([^)]*\)/g);
     if (linkMatches && linkMatches.length >= 3) {
-      // Skip navbars or social-share rows containing multiple links
       continue;
     }
 
@@ -187,39 +243,127 @@ async function translateParagraphs(
 }
 
 /**
- * Fetches full article paragraphs & photos in-app and translates foreign articles to Turkish.
+ * Fetches full article paragraphs & photos in-app (deduplicated against in-flight prefetches)
+ * and translates foreign articles to Turkish.
  */
 export async function fetchFullArticle(article: Article): Promise<FullArticleContent> {
   const cached = articleCache.get(article.url);
   if (cached) return cached;
 
-  const extracted =
-    (await fetchViaJinaReader(article.url, article.originalTitle)) ??
-    (await fetchNativeHtmlFallback(article.url));
+  const existingPromise = inFlightRequests.get(article.url);
+  if (existingPromise) return existingPromise;
 
-  const originalParagraphs =
-    extracted && extracted.paragraphs.length > 0
-      ? extracted.paragraphs
-      : [sanitizeParagraph(article.originalDescription) || article.originalDescription];
+  const promise = (async (): Promise<FullArticleContent> => {
+    const extracted =
+      (await fetchViaJinaReader(article.url, article.originalTitle)) ??
+      (await fetchNativeHtmlFallback(article.url));
 
-  const paragraphsTr =
-    extracted && extracted.paragraphs.length > 0
-      ? await translateParagraphs(originalParagraphs, article.lang)
-      : [sanitizeParagraph(article.descriptionTr) || article.descriptionTr];
+    const originalParagraphs =
+      extracted && extracted.paragraphs.length > 0
+        ? extracted.paragraphs
+        : [sanitizeParagraph(article.originalDescription) || article.originalDescription];
 
-  const heroImage = article.imageUrl || extracted?.images[0];
-  const extraImages = (extracted?.images ?? [])
-    .filter((img) => img !== heroImage)
-    .slice(0, 4);
+    const paragraphsTr =
+      extracted && extracted.paragraphs.length > 0
+        ? await translateParagraphs(originalParagraphs, article.lang)
+        : [sanitizeParagraph(article.descriptionTr) || article.descriptionTr];
 
-  const result: FullArticleContent = {
-    paragraphsTr,
-    paragraphsOriginal: originalParagraphs,
-    heroImage,
-    extraImages,
-    isFullLoaded: Boolean(extracted && extracted.paragraphs.length > 0),
-  };
+    const heroImage = article.imageUrl || extracted?.images[0];
+    const extraImages = (extracted?.images ?? [])
+      .filter((img) => img !== heroImage)
+      .slice(0, 4);
 
-  articleCache.set(article.url, result);
-  return result;
+    prefetchImageSafely(heroImage);
+    extraImages.forEach((img) => prefetchImageSafely(img));
+
+    const result: FullArticleContent = {
+      paragraphsTr,
+      paragraphsOriginal: originalParagraphs,
+      heroImage,
+      extraImages,
+      isFullLoaded: Boolean(extracted && extracted.paragraphs.length > 0),
+    };
+
+    articleCache.set(article.url, result);
+    scheduleCachePersist();
+    return result;
+  })().finally(() => {
+    inFlightRequests.delete(article.url);
+  });
+
+  inFlightRequests.set(article.url, promise);
+  return promise;
+}
+
+function drainPrefetchQueue(): void {
+  while (activeWorkers < MAX_CONCURRENT_PREFETCH && prefetchQueue.length > 0) {
+    const nextArticle = prefetchQueue.shift();
+    if (!nextArticle) break;
+    queuedUrls.delete(nextArticle.url);
+
+    if (articleCache.has(nextArticle.url) || inFlightRequests.has(nextArticle.url)) {
+      continue;
+    }
+
+    activeWorkers++;
+    fetchFullArticle(nextArticle)
+      .catch(() => {})
+      .finally(() => {
+        activeWorkers--;
+        drainPrefetchQueue();
+      });
+  }
+}
+
+/**
+ * Enqueues a single article for background full-text, translation, and image prefetching.
+ * 'high' priority places the article at the front of the queue (used for Reels lookahead).
+ */
+export function prefetchArticle(
+  article: Article,
+  priority: 'high' | 'normal' = 'normal'
+): void {
+  if (!article.url) return;
+  prefetchImageSafely(article.imageUrl);
+
+  if (articleCache.has(article.url) || inFlightRequests.has(article.url)) {
+    return;
+  }
+
+  if (queuedUrls.has(article.url)) {
+    if (priority === 'high') {
+      const idx = prefetchQueue.findIndex((a) => a.url === article.url);
+      if (idx > 0) {
+        const [item] = prefetchQueue.splice(idx, 1);
+        prefetchQueue.unshift(item);
+      }
+    }
+    return;
+  }
+
+  queuedUrls.add(article.url);
+  if (priority === 'high') {
+    prefetchQueue.unshift(article);
+  } else {
+    prefetchQueue.push(article);
+  }
+  drainPrefetchQueue();
+}
+
+/**
+ * Enqueues an ordered list of articles (newest first) for background prefetching.
+ */
+export function prefetchArticlesNewestFirst(
+  articles: Article[],
+  priority: 'high' | 'normal' = 'normal'
+): void {
+  if (priority === 'high') {
+    for (let i = articles.length - 1; i >= 0; i--) {
+      prefetchArticle(articles[i], 'high');
+    }
+  } else {
+    for (const article of articles) {
+      prefetchArticle(article, 'normal');
+    }
+  }
 }

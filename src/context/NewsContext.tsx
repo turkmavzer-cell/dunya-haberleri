@@ -1,14 +1,20 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_COUNTRY,
   getCountryByCode,
   getOrderedStoryCountries,
 } from '../data/countries';
-import { detectUserCountryCode } from '../services/locationService';
+import {
+  hydrateFullArticleCache,
+  prefetchArticlesNewestFirst,
+} from '../services/articleReaderService';
+import { detectUserCountryCode, getCachedDetectedCountryCode } from '../services/locationService';
 import { fetchCountryNews } from '../services/newsService';
 import {
   loadBookmarks,
+  loadCachedFeed,
   saveBookmarks,
+  saveCachedFeed,
   saveSelectedCountry,
 } from '../services/storageService';
 import { Article, Country, NewsCategory } from '../types/news';
@@ -43,20 +49,61 @@ export const NewsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [bookmarks, setBookmarks] = useState<Article[]>([]);
   const [hydrated, setHydrated] = useState<boolean>(false);
 
+  const selectedRef = useRef<{ code: string; category: NewsCategory }>({
+    code: DEFAULT_COUNTRY.code,
+    category: 'general',
+  });
+  selectedRef.current = { code: selectedCountry.code, category: selectedCategory };
+
   useEffect(() => {
     let active = true;
     (async () => {
-      const [detectedCode, savedBookmarks] = await Promise.all([
-        detectUserCountryCode(),
+      const [, cachedCode, savedBookmarks] = await Promise.all([
+        hydrateFullArticleCache(),
+        getCachedDetectedCountryCode(),
         loadBookmarks(),
       ]);
       if (!active) return;
 
-      const initialCountry = detectedCode ? getCountryByCode(detectedCode) : DEFAULT_COUNTRY;
-      setDetectedCountry(detectedCode ? initialCountry : null);
+      const initialCountry = cachedCode ? getCountryByCode(cachedCode) : DEFAULT_COUNTRY;
+      setDetectedCountry(cachedCode ? initialCountry : null);
       setSelectedCountry(initialCountry);
       setBookmarks(savedBookmarks);
+
+      // Show cached feed immediately on startup (<5ms) so there is zero blank waiting
+      const cached = await loadCachedFeed(initialCountry.code);
+      if (!active) return;
+      if (cached.length > 0) {
+        setArticles(cached);
+        setLoading(false);
+        prefetchArticlesNewestFirst(cached, 'normal');
+      }
+
       setHydrated(true);
+
+      // Refresh geolocation in background without blocking initial render
+      detectUserCountryCode()
+        .then((liveCode) => {
+          if (!active || !liveCode) return;
+          const liveCountry = getCountryByCode(liveCode);
+          setDetectedCountry(liveCountry);
+          if (liveCountry.code !== initialCountry.code) {
+            setSelectedCountry(liveCountry);
+          }
+        })
+        .catch(() => {});
+
+      // Background-fetch Türkiye news as well if user is outside Türkiye
+      if (initialCountry.code !== 'TR') {
+        fetchCountryNews(DEFAULT_COUNTRY, 'general', false)
+          .then((trArticles) => {
+            if (trArticles.length > 0) {
+              saveCachedFeed('TR', trArticles);
+              prefetchArticlesNewestFirst(trArticles, 'normal');
+            }
+          })
+          .catch(() => {});
+      }
     })();
     return () => {
       active = false;
@@ -70,21 +117,53 @@ export const NewsProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loadFeed = useCallback(
     async (country: Country, category: NewsCategory, forceRefresh = false) => {
-      setLoading(true);
+      let hasCached = false;
+      if (!forceRefresh && category === 'general') {
+        const cached = await loadCachedFeed(country.code);
+        if (
+          cached.length > 0 &&
+          selectedRef.current.code === country.code &&
+          selectedRef.current.category === category
+        ) {
+          setArticles(cached);
+          setLoading(false);
+          hasCached = true;
+          prefetchArticlesNewestFirst(cached, 'normal');
+        }
+      }
+
+      if (!hasCached) {
+        setLoading(true);
+      }
       setTranslating(country.lang !== 'tr');
       setError(null);
+
       try {
         const items = await fetchCountryNews(country, category, forceRefresh);
-        setArticles(items);
-        if (items.length === 0) {
-          setError(`${country.nameTr} için şu anda haber bulunamadı.`);
+        if (
+          selectedRef.current.code === country.code &&
+          selectedRef.current.category === category
+        ) {
+          setArticles(items);
+          if (items.length === 0) {
+            setError(`${country.nameTr} için şu anda haber bulunamadı.`);
+          }
+        }
+        if (items.length > 0) {
+          if (category === 'general') {
+            saveCachedFeed(country.code, items);
+          }
+          // Preload full articles & images newest-first in background
+          prefetchArticlesNewestFirst(items, 'normal');
         }
       } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Haberler yüklenirken bir sorun oluştu. İnternet bağlantınızı kontrol edin.';
-        setError(message);
+        if (!hasCached) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Haberler yüklenirken bir sorun oluştu. İnternet bağlantınızı kontrol edin.';
+          setError(message);
+        }
       } finally {
         setLoading(false);
         setTranslating(false);

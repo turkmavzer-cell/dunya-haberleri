@@ -17,7 +17,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COUNTRIES, getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { RootStackParamList } from '../navigation/types';
-import { fetchFullArticle, FullArticleContent } from '../services/articleReaderService';
+import {
+  fetchFullArticle,
+  FullArticleContent,
+  getCachedFullArticle,
+} from '../services/articleReaderService';
 import { COLORS } from '../theme/colors';
 import { formatTimeAgoTr } from '../utils/timeAgo';
 
@@ -31,13 +35,21 @@ export const ArticleDetailScreen: React.FC = () => {
   const { toggleBookmark, isBookmarked } = useNews();
 
   const [showOriginal, setShowOriginal] = useState(false);
-  const [fullContent, setFullContent] = useState<FullArticleContent | null>(null);
-  const [loadingFull, setLoadingFull] = useState(true);
+  const initialCached = getCachedFullArticle(article.url);
+  const [fullContent, setFullContent] = useState<FullArticleContent | null>(initialCached);
+  const [loadingFull, setLoadingFull] = useState(!initialCached);
 
   const saved = isBookmarked(article.url);
   const country = COUNTRIES.find((c) => c.code === article.countryCode);
 
   useEffect(() => {
+    const cached = getCachedFullArticle(article.url);
+    if (cached) {
+      setFullContent(cached);
+      setLoadingFull(false);
+      return;
+    }
+
     let active = true;
     setLoadingFull(true);
     fetchFullArticle(article)

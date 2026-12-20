@@ -66,6 +66,18 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<Reco
   }
 }
 
+export async function getCachedDetectedCountryCode(): Promise<string | null> {
+  try {
+    const cached = await AsyncStorage.getItem(DETECTED_COUNTRY_KEY);
+    if (cached && cached.length === 2) {
+      return cached.toUpperCase();
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return inferCountryFromTimezone();
+}
+
 /**
  * Detects the user's current 2-letter ISO country code via IP geolocation,
  * falling back to timezone inference and cached AsyncStorage value.
