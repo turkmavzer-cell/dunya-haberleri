@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
@@ -195,15 +194,6 @@ export const ReelsFeedScreen: React.FC = () => {
                 <Text style={styles.actionLabel}>{showingOriginal ? 'TR' : 'Orijinal'}</Text>
               </TouchableOpacity>
             )}
-
-            <TouchableOpacity
-              style={styles.actionBtn}
-              onPress={() => WebBrowser.openBrowserAsync(item.url)}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="open-outline" size={24} color={COLORS.textPrimary} />
-              <Text style={styles.actionLabel}>Kaynak</Text>
-            </TouchableOpacity>
           </View>
         </View>
       </View>

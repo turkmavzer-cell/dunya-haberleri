@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   ScrollView,
   Share,
@@ -9,13 +10,13 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COUNTRIES, getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { RootStackParamList } from '../navigation/types';
+import { fetchFullArticle, FullArticleContent } from '../services/articleReaderService';
 import { COLORS } from '../theme/colors';
 import { formatTimeAgoTr } from '../utils/timeAgo';
 
@@ -29,11 +30,33 @@ export const ArticleDetailScreen: React.FC = () => {
   const { toggleBookmark, isBookmarked } = useNews();
 
   const [showOriginal, setShowOriginal] = useState(false);
+  const [fullContent, setFullContent] = useState<FullArticleContent | null>(null);
+  const [loadingFull, setLoadingFull] = useState(true);
+
   const saved = isBookmarked(article.url);
   const country = COUNTRIES.find((c) => c.code === article.countryCode);
 
+  useEffect(() => {
+    let active = true;
+    setLoadingFull(true);
+    fetchFullArticle(article)
+      .then((res) => {
+        if (active) setFullContent(res);
+      })
+      .finally(() => {
+        if (active) setLoadingFull(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [article]);
+
   const title = showOriginal ? article.originalTitle : article.titleTr;
-  const description = showOriginal ? article.originalDescription : article.descriptionTr;
+  const heroImage = article.imageUrl || fullContent?.heroImage;
+  const paragraphs = showOriginal
+    ? fullContent?.paragraphsOriginal ?? [article.originalDescription]
+    : fullContent?.paragraphsTr ?? [article.descriptionTr];
+  const extraImages = fullContent?.extraImages ?? [];
 
   const handleShare = async () => {
     try {
@@ -69,11 +92,11 @@ export const ArticleDetailScreen: React.FC = () => {
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}
         showsVerticalScrollIndicator={false}
       >
-        {article.imageUrl ? (
-          <Image source={{ uri: article.imageUrl }} style={styles.heroImage} resizeMode="cover" />
+        {heroImage ? (
+          <Image source={{ uri: heroImage }} style={styles.heroImage} resizeMode="cover" />
         ) : (
           <LinearGradient
             colors={[(country?.accentColor ?? '#E1306C') + '66', '#14141D', '#000000']}
@@ -130,16 +153,35 @@ export const ArticleDetailScreen: React.FC = () => {
 
           <View style={styles.divider} />
 
-          <Text style={styles.description}>{description}</Text>
+          {loadingFull && (
+            <View style={styles.loadingFullRow}>
+              <ActivityIndicator size="small" color={COLORS.accentPink} />
+              <Text style={styles.loadingFullText}>
+                Haberin tamamı ve görseller yükleniyor...
+              </Text>
+            </View>
+          )}
 
-          <TouchableOpacity
-            style={styles.openBrowserBtn}
-            activeOpacity={0.85}
-            onPress={() => WebBrowser.openBrowserAsync(article.url)}
-          >
-            <Ionicons name="open-outline" size={18} color={COLORS.bg} />
-            <Text style={styles.openBrowserText}>Orijinal Kaynakta Haberin Tamamını Oku</Text>
-          </TouchableOpacity>
+          <View style={styles.paragraphsWrap}>
+            {paragraphs.map((para, idx) => (
+              <Text key={idx} style={styles.paragraph}>
+                {para}
+              </Text>
+            ))}
+          </View>
+
+          {extraImages.length > 0 && (
+            <View style={styles.galleryWrap}>
+              {extraImages.map((imgUrl, idx) => (
+                <Image
+                  key={idx}
+                  source={{ uri: imgUrl }}
+                  style={styles.galleryImage}
+                  resizeMode="cover"
+                />
+              ))}
+            </View>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -278,25 +320,39 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.border,
     marginVertical: 16,
   },
-  description: {
-    color: '#D8D8E2',
-    fontSize: 16,
-    lineHeight: 25,
-    marginBottom: 24,
-  },
-  openBrowserBtn: {
+  loadingFullRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 8,
-    backgroundColor: COLORS.textPrimary,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 28,
+    marginBottom: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  openBrowserText: {
-    color: COLORS.bg,
-    fontSize: 14,
-    fontWeight: '800',
+  loadingFullText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  paragraphsWrap: {
+    gap: 14,
+  },
+  paragraph: {
+    color: '#DFDFE8',
+    fontSize: 16,
+    lineHeight: 26,
+  },
+  galleryWrap: {
+    marginTop: 22,
+    gap: 14,
+  },
+  galleryImage: {
+    width: '100%',
+    height: 210,
+    borderRadius: 14,
+    backgroundColor: COLORS.surface,
   },
 });

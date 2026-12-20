@@ -25,6 +25,10 @@ export interface Country {
   continent: Exclude<Continent, 'Tümü'>;
   accentColor: string;
   extraFeeds?: string[];
+  primaryRss?: string;
+  primarySource?: string;
+  bingMkt?: string;
+  bingQuery?: string;
 }
 
 export interface Article {

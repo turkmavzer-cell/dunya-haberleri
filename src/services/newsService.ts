@@ -31,33 +31,75 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+function normalizeImageUrl(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return undefined;
+  let cleaned = decodeHtmlEntities(rawUrl.trim());
+  if (cleaned.startsWith('http://www.bing.com/')) {
+    cleaned = cleaned.replace('http://', 'https://');
+  }
+  return cleaned.startsWith('http') ? cleaned : undefined;
+}
+
+function pickMediaUrl(media: unknown): string | undefined {
+  if (!media) return undefined;
+  if (Array.isArray(media)) {
+    for (const entry of media) {
+      const found = pickMediaUrl(entry);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (typeof media === 'object') {
+    const obj = media as Record<string, unknown>;
+    return normalizeImageUrl(obj['@_url'] ?? obj.url ?? obj.link);
+  }
+  return undefined;
+}
+
 function extractImageUrl(item: Record<string, unknown>, rawDescription: string): string | undefined {
-  const mediaContent = item['media:content'] as Record<string, unknown> | undefined;
-  if (mediaContent && typeof mediaContent['@_url'] === 'string') {
-    return mediaContent['@_url'];
-  }
+  const bingImg = normalizeImageUrl(item['News:Image']);
+  if (bingImg) return bingImg;
 
-  const mediaThumb = item['media:thumbnail'] as Record<string, unknown> | undefined;
-  if (mediaThumb && typeof mediaThumb['@_url'] === 'string') {
-    return mediaThumb['@_url'];
-  }
+  const mediaContent = pickMediaUrl(item['media:content']);
+  if (mediaContent) return mediaContent;
 
-  const enclosure = item.enclosure as Record<string, unknown> | undefined;
-  if (enclosure && typeof enclosure['@_url'] === 'string') {
-    return enclosure['@_url'];
-  }
+  const mediaThumb = pickMediaUrl(item['media:thumbnail']);
+  if (mediaThumb) return mediaThumb;
 
-  const imgMatch = rawDescription.match(/<img[^>]+src=["']([^"']+)["']/i);
+  const enclosure = pickMediaUrl(item.enclosure);
+  if (enclosure) return enclosure;
+
+  const encoded = typeof item['content:encoded'] === 'string' ? item['content:encoded'] : '';
+  const imgMatch =
+    rawDescription.match(/<img[^>]+src=["']([^"']+)["']/i) ||
+    encoded.match(/<img[^>]+src=["']([^"']+)["']/i);
+
   if (imgMatch && imgMatch[1]) {
-    return imgMatch[1];
+    return normalizeImageUrl(imgMatch[1]);
   }
 
   return undefined;
 }
 
+function unwrapArticleUrl(rawUrl: string): string {
+  const decoded = decodeHtmlEntities(rawUrl.trim());
+  if (decoded.includes('bing.com/news/apiclick')) {
+    const match = decoded.match(/[?&]url=([^&]+)/i);
+    if (match && match[1]) {
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return decoded;
+      }
+    }
+  }
+  return decoded;
+}
+
 function extractSourceAndCleanTitle(
   rawTitle: string,
-  rawSource: unknown
+  rawSource: unknown,
+  fallbackSource?: string
 ): { cleanTitle: string; sourceName: string } {
   let sourceName = '';
   if (typeof rawSource === 'string') {
@@ -78,13 +120,13 @@ function extractSourceAndCleanTitle(
     }
     return {
       cleanTitle: decodedTitle.slice(0, dashIdx).trim(),
-      sourceName: sourceName || 'Haber Kaynağı',
+      sourceName: sourceName || fallbackSource || 'Haber Kaynağı',
     };
   }
 
   return {
     cleanTitle: decodedTitle,
-    sourceName: sourceName || 'Haber Kaynağı',
+    sourceName: sourceName || fallbackSource || 'Haber Kaynağı',
   };
 }
 
@@ -97,6 +139,24 @@ export function buildGoogleNewsRssUrl(country: Country, category: NewsCategory):
   }
 
   return `https://news.google.com/rss?hl=${hl}&gl=${country.code}&ceid=${country.ceid}`;
+}
+
+function buildBingNewsRssUrl(country: Country, category: NewsCategory): string {
+  const mkt = country.bingMkt || `${country.lang}-${country.code}`;
+  const baseQuery = country.bingQuery || country.nameTr;
+  const catMeta = CATEGORIES.find((c) => c.id === category);
+  const query = category === 'general' ? baseQuery : `${baseQuery} ${catMeta?.labelTr ?? ''}`;
+  return `https://www.bing.com/news/search?q=${encodeURIComponent(query.trim())}&mkt=${encodeURIComponent(mkt)}&format=rss`;
+}
+
+function selectFeedUrls(country: Country, category: NewsCategory): string[] {
+  const urls: string[] = [];
+  if (category === 'general' && country.primaryRss) {
+    urls.push(country.primaryRss);
+  }
+  urls.push(buildBingNewsRssUrl(country, category));
+  urls.push(buildGoogleNewsRssUrl(country, category));
+  return urls;
 }
 
 async function fetchRssXml(rssUrl: string): Promise<string> {
@@ -124,17 +184,23 @@ async function fetchWebRssArticles(
     throw new Error(`Web RSS isteği başarısız oldu (HTTP ${response.status})`);
   }
   const data = await response.json();
-  if (data?.status !== 'ok' || !Array.isArray(data.items)) {
+  if (data?.status !== 'ok' || !Array.isArray(data.items) || data.items.length === 0) {
     throw new Error('Web RSS verisi okunamadı');
   }
+
+  const fallbackSource = rssUrl === country.primaryRss ? country.primarySource : undefined;
 
   return data.items.slice(0, 25).map((item: Record<string, unknown>, index: number) => {
     const rawTitle = String(item.title ?? '');
     const rawDescription = String(item.description ?? item.content ?? '');
-    const url = String(item.link ?? '');
+    const url = unwrapArticleUrl(String(item.link ?? ''));
     const pubDate = String(item.pubDate ?? new Date().toISOString());
 
-    const { cleanTitle, sourceName } = extractSourceAndCleanTitle(rawTitle, item.author);
+    const { cleanTitle, sourceName } = extractSourceAndCleanTitle(
+      rawTitle,
+      item.author,
+      fallbackSource
+    );
     let cleanDescription = stripHtml(rawDescription);
     if (cleanDescription.startsWith(cleanTitle)) {
       cleanDescription = cleanDescription.slice(cleanTitle.length).trim();
@@ -143,9 +209,8 @@ async function fetchWebRssArticles(
       cleanDescription = `${sourceName} kaynaklı ${country.nameTr} haberi. Detayları okumak için habere dokunun.`;
     }
 
-    const thumb = typeof item.thumbnail === 'string' && item.thumbnail ? item.thumbnail : undefined;
-    const enclosure = item.enclosure as Record<string, unknown> | undefined;
-    const encLink = typeof enclosure?.link === 'string' && enclosure.link ? enclosure.link : undefined;
+    const thumb = normalizeImageUrl(item.thumbnail);
+    const enclosure = pickMediaUrl(item.enclosure);
 
     return {
       id: `${country.code}-${category}-${index}-${url.slice(-24)}`,
@@ -156,7 +221,7 @@ async function fetchWebRssArticles(
       originalDescription: cleanDescription,
       descriptionTr: cleanDescription,
       url,
-      imageUrl: thumb || encLink || extractImageUrl(item, rawDescription),
+      imageUrl: thumb || enclosure || extractImageUrl(item, rawDescription),
       source: sourceName,
       sourceTr: sourceName,
       publishedAt: pubDate,
@@ -169,7 +234,8 @@ async function fetchWebRssArticles(
 export function parseRssArticles(
   xmlText: string,
   country: Country,
-  category: NewsCategory
+  category: NewsCategory,
+  fallbackSource?: string
 ): Article[] {
   const parsed = xmlParser.parse(xmlText);
   const channel = parsed?.rss?.channel;
@@ -184,13 +250,17 @@ export function parseRssArticles(
   return rawItems.slice(0, 25).map((item, index) => {
     const rawTitle = String(item.title ?? '');
     const rawDescription = String(item.description ?? '');
-    const url = String(item.link ?? '');
+    const url = unwrapArticleUrl(String(item.link ?? ''));
     const pubDate = String(item.pubDate ?? new Date().toISOString());
 
-    const { cleanTitle, sourceName } = extractSourceAndCleanTitle(rawTitle, item.source);
+    const rawSource = item.source ?? item['News:Source'];
+    const { cleanTitle, sourceName } = extractSourceAndCleanTitle(
+      rawTitle,
+      rawSource,
+      fallbackSource
+    );
     let cleanDescription = stripHtml(rawDescription);
 
-    // Google News RSS descriptions often repeat the title + source; clean it up for readability
     if (cleanDescription.startsWith(cleanTitle)) {
       cleanDescription = cleanDescription.slice(cleanTitle.length).trim();
       if (cleanDescription.startsWith(sourceName)) {
@@ -225,8 +295,8 @@ export function parseRssArticles(
 }
 
 /**
- * Fetches live news for the selected country & category and automatically translates
- * foreign-language headlines and descriptions to Turkish.
+ * Fetches live news for the selected country & category with image-rich feeds first,
+ * and automatically translates foreign-language articles into Turkish.
  */
 export async function fetchCountryNews(
   country: Country,
@@ -239,11 +309,29 @@ export async function fetchCountryNews(
     return cached.articles;
   }
 
-  const rssUrl = buildGoogleNewsRssUrl(country, category);
-  const parsedArticles =
-    Platform.OS === 'web'
-      ? await fetchWebRssArticles(rssUrl, country, category)
-      : parseRssArticles(await fetchRssXml(rssUrl), country, category);
+  const candidateUrls = selectFeedUrls(country, category);
+  let parsedArticles: Article[] = [];
+  let lastError: unknown = null;
+
+  for (const rssUrl of candidateUrls) {
+    try {
+      const fallbackSource = rssUrl === country.primaryRss ? country.primarySource : undefined;
+      parsedArticles =
+        Platform.OS === 'web'
+          ? await fetchWebRssArticles(rssUrl, country, category)
+          : parseRssArticles(await fetchRssXml(rssUrl), country, category, fallbackSource);
+
+      if (parsedArticles.length > 0) {
+        break;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (parsedArticles.length === 0 && lastError) {
+    throw lastError instanceof Error ? lastError : new Error('Haberler yüklenemedi');
+  }
 
   const translatedArticles =
     country.lang === 'tr'
