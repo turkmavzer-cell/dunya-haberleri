@@ -11,7 +11,7 @@ export interface FullArticleContent {
   isFullLoaded: boolean;
 }
 
-const FULL_ARTICLES_CACHE_KEY = '@mechi_full_articles_v1';
+const FULL_ARTICLES_CACHE_KEY = '@mechi_full_articles_v2';
 const MAX_STORED_ARTICLES = 40;
 const MAX_CONCURRENT_PREFETCH = 2;
 
@@ -32,6 +32,9 @@ const BOILERPLATE_LINE_PATTERN =
   /^(cookie|accept all|privacy|subscribe|sign in|log in|menu|search|advertisement|reklam|paylaş|share|read more|devamını oku|©|all rights reserved|tüm hakları saklıdır|son dakika|hava durumu|namaz vakitleri|canlı yayın|getty images)/i;
 
 const NOISE_URL_PATTERN = /(sharer\.php|dialog\/send|#siteSearch|facebook\.com\/|twitter\.com\/|instagram\.com\/|tiktok\.com\/|youtube\.com\/channel)/i;
+
+const RELATIVE_CARD_PREFIX_PATTERN =
+  /^\d+\s+(?:saat|gün|dakika|dk|jam|hari|menit|hours?|days?|minutes?|mins?|stunden?|tage|heures?|jours?)\s+(?:önce|lalu|ago|vor|il y a)?/i;
 
 function isValidPhotoUrl(url: string): boolean {
   if (!url.startsWith('http')) return false;
@@ -84,15 +87,65 @@ export function getCachedFullArticle(url: string): FullArticleContent | null {
   return articleCache.get(url) ?? null;
 }
 
+/**
+ * Strips ![alt](url) and [text](url) even when url contains nested parentheses
+ * such as Thumbor/KLY CDN filters (e.g. filters:quality(75):strip_icc():format(webp)/...).
+ */
+function stripBalancedMarkdown(input: string): string {
+  let out = '';
+  let i = 0;
+
+  while (i < input.length) {
+    const isImage = input[i] === '!' && input[i + 1] === '[';
+    const isLink = input[i] === '[';
+
+    if (isImage || isLink) {
+      const bracketStart = isImage ? i + 1 : i;
+      let depth = 1;
+      let j = bracketStart + 1;
+      while (j < input.length && depth > 0) {
+        if (input[j] === '[') depth++;
+        else if (input[j] === ']') depth--;
+        j++;
+      }
+
+      if (depth === 0 && input[j] === '(') {
+        let parenDepth = 1;
+        let k = j + 1;
+        while (k < input.length && parenDepth > 0) {
+          if (input[k] === '(') parenDepth++;
+          else if (input[k] === ')') parenDepth--;
+          k++;
+        }
+        if (parenDepth === 0) {
+          const innerText = input.slice(bracketStart + 1, j - 1);
+          if (!isImage) {
+            const cleanedInner = stripBalancedMarkdown(innerText).trim();
+            if (cleanedInner) out += cleanedInner;
+          }
+          i = k;
+          continue;
+        }
+      }
+    }
+
+    out += input[i];
+    i++;
+  }
+
+  return out;
+}
+
 function sanitizeParagraph(text: string): string {
-  return text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // markdown images
-    .replace(/\[\s*\]\(\s*https?:\/\/[^)]*\)/gs, '') // empty []() links
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // [text](url) -> text
+  const withoutMd = stripBalancedMarkdown(text);
+  return withoutMd
     .replace(/\]\([^)]*\)/g, '') // broken ](url)
     .replace(/\(\s*https?:\/\/[^)]*\)/g, '') // (https://...)
     .replace(/https?:\/\/\S+/g, '') // bare http(s) URLs
     .replace(/www\.\S+/g, '') // bare www URLs
+    .replace(/(?::[a-z_]+\([^)]*\))+/gi, '') // leftover CDN filters like :strip_icc():format(webp)
+    .replace(/\/[a-z0-9_-]+\/medias\/\S+/gi, '') // leftover CDN media paths
+    .replace(/\S+\.(?:jpg|jpeg|png|webp|gif)\b\)?/gi, '') // leftover image filenames
     .replace(/(?:%[0-9A-Fa-f]{2}){3,}\S*/g, '') // percent-encoded URL chunks
     .replace(/\[\s*\]/g, '') // leftover []
     .replace(/^#{1,6}\s+/, '')
@@ -128,7 +181,12 @@ function parseJinaMarkdown(markdown: string, articleTitle: string): {
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
-    if (trimmed.startsWith('![') || trimmed.startsWith('* [') || trimmed.startsWith('- [')) {
+    if (
+      trimmed.startsWith('![') ||
+      trimmed.startsWith('[![') ||
+      trimmed.startsWith('* [') ||
+      trimmed.startsWith('- [')
+    ) {
       continue;
     }
     if (NOISE_URL_PATTERN.test(trimmed)) {
@@ -144,6 +202,7 @@ function parseJinaMarkdown(markdown: string, articleTitle: string): {
     if (cleaned.length < 55) continue;
     if (cleaned.split(/\s+/).length < 5) continue;
     if (BOILERPLATE_LINE_PATTERN.test(cleaned)) continue;
+    if (RELATIVE_CARD_PREFIX_PATTERN.test(cleaned)) continue;
     if (cleaned === articleTitle) continue;
     if (seenPara.has(cleaned)) continue;
 
