@@ -100,12 +100,7 @@ export function buildGoogleNewsRssUrl(country: Country, category: NewsCategory):
 }
 
 async function fetchRssXml(rssUrl: string): Promise<string> {
-  const targetUrl =
-    Platform.OS === 'web'
-      ? `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`
-      : rssUrl;
-
-  const response = await fetch(targetUrl, {
+  const response = await fetch(rssUrl, {
     headers: {
       Accept: 'application/rss+xml, application/xml, text/xml, */*',
     },
@@ -116,6 +111,58 @@ async function fetchRssXml(rssUrl: string): Promise<string> {
   }
 
   return response.text();
+}
+
+async function fetchWebRssArticles(
+  rssUrl: string,
+  country: Country,
+  category: NewsCategory
+): Promise<Article[]> {
+  const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+  const response = await fetch(apiUrl);
+  if (!response.ok) {
+    throw new Error(`Web RSS isteği başarısız oldu (HTTP ${response.status})`);
+  }
+  const data = await response.json();
+  if (data?.status !== 'ok' || !Array.isArray(data.items)) {
+    throw new Error('Web RSS verisi okunamadı');
+  }
+
+  return data.items.slice(0, 25).map((item: Record<string, unknown>, index: number) => {
+    const rawTitle = String(item.title ?? '');
+    const rawDescription = String(item.description ?? item.content ?? '');
+    const url = String(item.link ?? '');
+    const pubDate = String(item.pubDate ?? new Date().toISOString());
+
+    const { cleanTitle, sourceName } = extractSourceAndCleanTitle(rawTitle, item.author);
+    let cleanDescription = stripHtml(rawDescription);
+    if (cleanDescription.startsWith(cleanTitle)) {
+      cleanDescription = cleanDescription.slice(cleanTitle.length).trim();
+    }
+    if (!cleanDescription || cleanDescription.length < 15) {
+      cleanDescription = `${sourceName} kaynaklı ${country.nameTr} haberi. Detayları okumak için habere dokunun.`;
+    }
+
+    const thumb = typeof item.thumbnail === 'string' && item.thumbnail ? item.thumbnail : undefined;
+    const enclosure = item.enclosure as Record<string, unknown> | undefined;
+    const encLink = typeof enclosure?.link === 'string' && enclosure.link ? enclosure.link : undefined;
+
+    return {
+      id: `${country.code}-${category}-${index}-${url.slice(-24)}`,
+      countryCode: country.code,
+      category,
+      originalTitle: cleanTitle,
+      titleTr: cleanTitle,
+      originalDescription: cleanDescription,
+      descriptionTr: cleanDescription,
+      url,
+      imageUrl: thumb || encLink || extractImageUrl(item, rawDescription),
+      source: sourceName,
+      publishedAt: pubDate,
+      lang: country.lang,
+      isTranslated: false,
+    };
+  });
 }
 
 export function parseRssArticles(
@@ -191,8 +238,10 @@ export async function fetchCountryNews(
   }
 
   const rssUrl = buildGoogleNewsRssUrl(country, category);
-  const xmlText = await fetchRssXml(rssUrl);
-  const parsedArticles = parseRssArticles(xmlText, country, category);
+  const parsedArticles =
+    Platform.OS === 'web'
+      ? await fetchWebRssArticles(rssUrl, country, category)
+      : parseRssArticles(await fetchRssXml(rssUrl), country, category);
 
   const translatedArticles =
     country.lang === 'tr'

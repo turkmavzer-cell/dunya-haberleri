@@ -99,6 +99,7 @@ export const CountriesScreen: React.FC = () => {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.continentScroll}
         contentContainerStyle={styles.continentRow}
       >
         {CONTINENTS.map((cont) => {
@@ -165,10 +166,15 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontSize: 14,
   },
+  continentScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   continentRow: {
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 10,
     gap: 8,
+    alignItems: 'center',
   },
   continentChip: {
     paddingHorizontal: 14,

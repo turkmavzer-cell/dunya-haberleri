@@ -11,6 +11,7 @@ export const CategoryChips: React.FC = () => {
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
+      style={styles.scroll}
       contentContainerStyle={styles.container}
     >
       {CATEGORIES.map((category) => {
@@ -33,10 +34,15 @@ export const CategoryChips: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   container: {
     paddingHorizontal: 14,
     paddingVertical: 10,
     gap: 8,
+    alignItems: 'center',
   },
   chip: {
     paddingHorizontal: 14,
