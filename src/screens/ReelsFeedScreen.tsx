@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   ImageBackground,
   LayoutChangeEvent,
   Share,
@@ -17,6 +18,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { COLORS } from '../theme/colors';
@@ -82,7 +84,10 @@ export const ReelsFeedScreen: React.FC = () => {
             activeOpacity={0.85}
             onPress={() => navigation.navigate('Countries')}
           >
-            <Text style={styles.countryFlag}>{selectedCountry.flag}</Text>
+            <Image
+              source={{ uri: getFlagImageUrl(selectedCountry.code) }}
+              style={styles.countryFlagImg}
+            />
             <Text style={styles.countryName}>{selectedCountry.nameTr}</Text>
             <Ionicons name="chevron-down" size={14} color={COLORS.textPrimary} />
           </TouchableOpacity>
@@ -314,8 +319,10 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 20,
   },
-  countryFlag: {
-    fontSize: 16,
+  countryFlagImg: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
   },
   countryName: {
     color: COLORS.textPrimary,

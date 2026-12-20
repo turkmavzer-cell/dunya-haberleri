@@ -323,3 +323,68 @@ export const COUNTRIES: Country[] = [
 ];
 
 export const DEFAULT_COUNTRY = COUNTRIES[0]; // Türkiye
+
+export const MAJOR_NEWS_COUNTRY_CODES = [
+  'TR',
+  'US',
+  'DE',
+  'GB',
+  'FR',
+  'RU',
+  'CN',
+  'JP',
+  'IT',
+  'ES',
+  'UA',
+  'AZ',
+];
+
+export function getFlagImageUrl(code: string): string {
+  return `https://flagcdn.com/w80/${code.toLowerCase()}.png`;
+}
+
+export function getCountryByCode(code: string): Country {
+  const upper = code.toUpperCase();
+  const found = COUNTRIES.find((c) => c.code === upper);
+  if (found) return found;
+
+  return {
+    code: upper,
+    nameTr: upper,
+    nativeName: 'English',
+    flag: '🏳️',
+    lang: 'en',
+    ceid: `${upper}:en`,
+    continent: 'Avrupa',
+    accentColor: '#3B82F6',
+  };
+}
+
+/**
+ * Orders top story countries as:
+ * 1. Türkiye (always first)
+ * 2. User's detected current country (right after Türkiye, if not TR)
+ * 3. Remaining major news countries
+ */
+export function getOrderedStoryCountries(detectedCode: string | null): Country[] {
+  const tr = DEFAULT_COUNTRY;
+  const result: Country[] = [tr];
+  const seen = new Set<string>(['TR']);
+
+  if (detectedCode) {
+    const upper = detectedCode.toUpperCase();
+    if (!seen.has(upper)) {
+      result.push(getCountryByCode(upper));
+      seen.add(upper);
+    }
+  }
+
+  for (const code of MAJOR_NEWS_COUNTRY_CODES) {
+    if (!seen.has(code)) {
+      result.push(getCountryByCode(code));
+      seen.add(code);
+    }
+  }
+
+  return result;
+}

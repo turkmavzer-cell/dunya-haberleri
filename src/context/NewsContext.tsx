@@ -1,9 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { DEFAULT_COUNTRY } from '../data/countries';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  DEFAULT_COUNTRY,
+  getCountryByCode,
+  getOrderedStoryCountries,
+} from '../data/countries';
+import { detectUserCountryCode } from '../services/locationService';
 import { fetchCountryNews } from '../services/newsService';
 import {
   loadBookmarks,
-  loadSelectedCountry,
   saveBookmarks,
   saveSelectedCountry,
 } from '../services/storageService';
@@ -11,6 +15,8 @@ import { Article, Country, NewsCategory } from '../types/news';
 
 interface NewsContextValue {
   selectedCountry: Country;
+  detectedCountry: Country | null;
+  storyCountries: Country[];
   selectedCategory: NewsCategory;
   articles: Article[];
   loading: boolean;
@@ -28,6 +34,7 @@ const NewsContext = createContext<NewsContextValue | undefined>(undefined);
 
 export const NewsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
+  const [detectedCountry, setDetectedCountry] = useState<Country | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<NewsCategory>('general');
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -39,12 +46,15 @@ export const NewsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let active = true;
     (async () => {
-      const [savedCountry, savedBookmarks] = await Promise.all([
-        loadSelectedCountry(),
+      const [detectedCode, savedBookmarks] = await Promise.all([
+        detectUserCountryCode(),
         loadBookmarks(),
       ]);
       if (!active) return;
-      setSelectedCountry(savedCountry);
+
+      const initialCountry = detectedCode ? getCountryByCode(detectedCode) : DEFAULT_COUNTRY;
+      setDetectedCountry(detectedCode ? initialCountry : null);
+      setSelectedCountry(initialCountry);
       setBookmarks(savedBookmarks);
       setHydrated(true);
     })();
@@ -52,6 +62,11 @@ export const NewsProvider: React.FC<{ children: React.ReactNode }> = ({ children
       active = false;
     };
   }, []);
+
+  const storyCountries = useMemo(
+    () => getOrderedStoryCountries(detectedCountry?.code ?? null),
+    [detectedCountry]
+  );
 
   const loadFeed = useCallback(
     async (country: Country, category: NewsCategory, forceRefresh = false) => {
@@ -116,6 +131,8 @@ export const NewsProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <NewsContext.Provider
       value={{
         selectedCountry,
+        detectedCountry,
+        storyCountries,
         selectedCategory,
         articles,
         loading,

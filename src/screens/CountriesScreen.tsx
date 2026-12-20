@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   FlatList,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CONTINENTS, COUNTRIES } from '../data/countries';
+import { CONTINENTS, COUNTRIES, getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { MainTabParamList } from '../navigation/types';
 import { COLORS } from '../theme/colors';
@@ -21,7 +22,7 @@ import { Continent, Country } from '../types/news';
 export const CountriesScreen: React.FC = () => {
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList, 'Countries'>>();
   const insets = useSafeAreaInsets();
-  const { selectedCountry, selectCountry } = useNews();
+  const { selectedCountry, detectedCountry, selectCountry } = useNews();
 
   const [search, setSearch] = useState('');
   const [selectedContinent, setSelectedContinent] = useState<Continent>('Tümü');
@@ -47,6 +48,7 @@ export const CountriesScreen: React.FC = () => {
 
   const renderCountry = ({ item }: { item: Country }) => {
     const isActive = item.code === selectedCountry.code;
+    const isCurrent = item.code === detectedCountry?.code;
     return (
       <TouchableOpacity
         style={[styles.card, isActive && styles.cardActive]}
@@ -54,9 +56,17 @@ export const CountriesScreen: React.FC = () => {
         onPress={() => handleSelectCountry(item)}
       >
         <View style={styles.cardTop}>
-          <Text style={styles.flag}>{item.flag}</Text>
+          <Image
+            source={{ uri: getFlagImageUrl(item.code) }}
+            style={styles.flagImg}
+          />
           {isActive ? (
             <Ionicons name="checkmark-circle" size={22} color={COLORS.accentPink} />
+          ) : isCurrent ? (
+            <View style={styles.hereBadge}>
+              <Ionicons name="location" size={11} color={COLORS.textPrimary} />
+              <Text style={styles.hereText}>Konum</Text>
+            </View>
           ) : (
             <Text style={styles.codeBadge}>{item.code}</Text>
           )}
@@ -222,8 +232,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
-  flag: {
-    fontSize: 32,
+  flagImg: {
+    width: 36,
+    height: 26,
+    borderRadius: 5,
+  },
+  hereBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.accentPink,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  hereText: {
+    color: COLORS.textPrimary,
+    fontSize: 10,
+    fontWeight: '700',
   },
   codeBadge: {
     color: COLORS.textMuted,

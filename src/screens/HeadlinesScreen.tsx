@@ -17,6 +17,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryChips } from '../components/CategoryChips';
 import { CountryStoriesBar } from '../components/CountryStoriesBar';
+import { getFlagImageUrl } from '../data/countries';
 import { useNews } from '../context/NewsContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { COLORS } from '../theme/colors';
@@ -117,7 +118,10 @@ export const HeadlinesScreen: React.FC = () => {
             style={styles.activeCountryChip}
             onPress={() => navigation.navigate('Countries')}
           >
-            <Text style={styles.activeFlag}>{selectedCountry.flag}</Text>
+            <Image
+              source={{ uri: getFlagImageUrl(selectedCountry.code) }}
+              style={styles.activeFlagImg}
+            />
             <Text style={styles.activeCountryName}>{selectedCountry.nameTr}</Text>
           </TouchableOpacity>
         </View>
@@ -230,8 +234,10 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 14,
   },
-  activeFlag: {
-    fontSize: 14,
+  activeFlagImg: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
   },
   activeCountryName: {
     color: COLORS.textPrimary,
